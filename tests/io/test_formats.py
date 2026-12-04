@@ -82,7 +82,7 @@ def test_lighttouch_calibration_round_trip(tmp_path):
 
     restored = Spectrum.read(path)
 
-    assert path.read_text(encoding="utf-8").splitlines()[:8] == [
+    assert path.read_text(encoding="cp1252").splitlines()[:8] == [
         "2.0 [Gamma Scientific Spectral File]",
         "LightTouch Amplitude Cal (1500 nm,0 ms,0 ms)",
         "Radiance (µW/cm²/sr)  ",
@@ -95,6 +95,49 @@ def test_lighttouch_calibration_round_trip(tmp_path):
     np.testing.assert_allclose(restored.wavelength, spectrum.wavelength, atol=5e-7)
     np.testing.assert_allclose(restored.values, spectrum.values, rtol=1e-8)
     assert restored.value_unit == spectrum.value_unit
+
+
+def test_lighttouch_calibration_matches_instrument_bytes(tmp_path):
+    # LightTouch writes .cal files as Windows-1252 with CRLF line endings;
+    # a file gsmath writes should be byte-compatible with that.
+    spectrum = Spectrum([345.92330933, 346.49307251], [0.0, 5.50925943e-05])
+    path = spectrum.write(tmp_path / "amplitude.cal", integration_time_ms=2134)
+
+    assert path.read_bytes() == (
+        b"2.0 [Gamma Scientific Spectral File]\r\n"
+        b"LightTouch Amplitude Cal (1500 nm,0 ms,0 ms)\r\n"
+        b"Radiance (\xb5W/cm\xb2/sr)  \r\n"
+        b"1\r\n"
+        b"2134 [Integration Time ms]\r\n"
+        b"345.92330933\r\n"
+        b"2\r\n"
+        b"346.49307251\r\n"
+        b"345.923309, 0.00000000e+00\r\n"
+        b"346.493073, 5.50925943e-05\r\n"
+    )
+
+
+def test_lighttouch_calibration_read_write_round_trip_is_byte_identical(tmp_path):
+    # LightTouch's header bounds carry more digits than its data column;
+    # rewriting a file read from LightTouch must keep them.
+    original = (
+        b"2.0 [Gamma Scientific Spectral File]\r\n"
+        b"LightTouch Amplitude Cal (1500 nm,0 ms,0 ms)\r\n"
+        b"Radiance (\xb5W/cm\xb2/sr)  \r\n"
+        b"1\r\n"
+        b"2134 [Integration Time ms]\r\n"
+        b"345.92330933\r\n"
+        b"2\r\n"
+        b"346.49307251\r\n"
+        b"345.923309, 0.00000000e+00\r\n"
+        b"346.493073, 5.50925943e-05\r\n"
+    )
+    source = tmp_path / "source.cal"
+    source.write_bytes(original)
+
+    copy = Spectrum.read(source).write(tmp_path / "copy.cal", integration_time_ms=2134)
+
+    assert copy.read_bytes() == original
 
 
 @pytest.mark.parametrize(("quantity", "expected_unit"), [
