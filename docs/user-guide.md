@@ -632,6 +632,8 @@ The format is inferred from `.gsmath`, `.csv`, and `.cal` suffixes or selected
 with the `format=` keyword. Gamma Scientific LightTouch spectral exports can
 be read with `Spectrum.read(path, format="lighttouch")`; amplitude-calibration
 spectra can be written as LightTouch `.cal` files with `Spectrum.write()`.
+These are written as LightTouch writes them (Windows-1252, CRLF line endings),
+and a `.cal` read and written back unchanged is byte-identical to the original.
 
 File provenance records only the input filename, not its absolute directory,
 so exported native files do not disclose a user name, network share, or local

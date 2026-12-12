@@ -69,7 +69,7 @@ def test_lighttouch_cal_and_native_file_read_back_the_same(result, tmp_path):
     from_cal = responsivity_of(read_amplitude_calibration(cal))
     from_native = responsivity_of(read_amplitude_calibration(native))
     np.testing.assert_allclose(from_cal.values, from_native.values, rtol=1e-7)
-    assert cal.read_text(encoding="utf-8").splitlines()[2].startswith("Radiance")
+    assert cal.read_text(encoding="cp1252").splitlines()[2].startswith("Radiance")
     assert read_amplitude_calibration(cal).metadata["calibration_integration_time_ms"] == IT
 
 
@@ -77,7 +77,7 @@ def test_irradiance_standard_gives_an_irradiance_calibration(tmp_path):
     result = amplitude_calibration(scan_of(standard(IRRADIANCE)), standard(IRRADIANCE))
     assert result.quantity == "irradiance"
     _, cal = result.write(tmp_path / "irradiance")
-    assert cal.read_text(encoding="utf-8").splitlines()[2].startswith("Irradiance")
+    assert cal.read_text(encoding="cp1252").splitlines()[2].startswith("Irradiance")
     assert lighttouch_unit(Spectrum.from_lighttouch(cal)) == IRRADIANCE
 
 
