@@ -140,6 +140,29 @@ def test_lighttouch_calibration_read_write_round_trip_is_byte_identical(tmp_path
     assert copy.read_bytes() == original
 
 
+def test_rs7_cal_integration_time_reads_in_ms(tmp_path):
+    # RS-7-CAL (Gamma's AvaSpec and SpectralLED calibrations) labels the
+    # integration time without its unit.
+    path = tmp_path / "avaspec.cal"
+    path.write_bytes(
+        b"2.0 [Gamma Scientific Spectral File]\r\n"
+        b"RS-7-CAL v2.04 Calibration File\r\n"
+        b"Radiance\r\n"
+        b"1\r\n"
+        b"91.650 [Integration Time]\r\n"
+        b"902.991\r\n"
+        b"2\r\n"
+        b"904.605\r\n"
+        b"902.991, 0.05926310\r\n"
+        b"904.605, 0.05263870\r\n"
+    )
+
+    restored = Spectrum.read(path)
+
+    assert restored.metadata["integration_time"] == 91.65
+    assert restored.value_unit == units.parse("uW / cm^2 / sr / nm / count")
+
+
 @pytest.mark.parametrize(("quantity", "expected_unit"), [
     ("Radiance", "uW / cm^2 / sr / nm"),
     ("Irradiance", "uW / cm^2 / nm"),

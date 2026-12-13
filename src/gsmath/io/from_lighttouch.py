@@ -31,8 +31,10 @@ def from_lighttouch(path):
     header = [line.strip().rstrip(",").rstrip() for line in lines[:data_start]]
     integration_time = None
 
+    # LightTouch writes "[Integration Time ms]"; RS-7-CAL (AvaSpec and
+    # SpectralLED calibrations) "[Integration Time]", also in ms.
     for line in header:
-        if "[Integration Time ms]" in line:
+        if "[Integration Time ms]" in line or "[Integration Time]" in line:
             integration_time = float(line.split()[0])
             break
 
