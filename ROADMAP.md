@@ -4,6 +4,26 @@ Planned and deferred work, so it isn't forgotten. Ordered roughly by
 priority within each section. Move an item into the changelog or delete it
 when it lands.
 
+## Uncertainty: next
+
+`gsmath.uncertainty` has budgets, the GUM, Monte Carlo and decision rules.
+Still to do:
+
+- **Spectra carry their budgets.** A processed spectrum keeps its budget's
+  components (not just a total) through `Calibration` steps: dark
+  subtraction adds the dark's noise, responsivity brings the calibration
+  file's own budget, and the result's budget is saved in `.gsmath`. Every
+  saved result then says how it got its uncertainty.
+- **Rebuild one of the lab's existing spreadsheet budgets exactly**, as the
+  first real check, then each of the others.
+- **Monte Carlo through a whole calibration**: draw raw spectra, darks and
+  calibration files, and run the calibration on each draw, for the cases
+  where step-by-step linear propagation is in doubt.
+- **Adaptive Monte Carlo** (JCGM 101 7.9): run until the interval is stable
+  to the digits asked for.
+- **Comparisons judge with the budget**: `Field(uncertainty=...)` reads it
+  from the result's budget instead of a fixed figure, with a decision rule.
+
 ## Spectra: next
 
 - **Colour rendering of illuminants.** Implement CIE 13.3-1995 CRI as a

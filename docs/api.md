@@ -175,6 +175,33 @@ Call these through `spectrum.peaks()`, `spectrum.power()`,
 Field comparison modes are `difference`, `relative`, `percent`, and `ratio`.
 Minimum/maximum limits can be used without a separate reference value.
 
+## Measurement uncertainty
+
+From `gsmath.uncertainty`; `Budget`, `Component`, `propagate`, `monte_carlo`
+and `conformity` are also exported by `gsmath`.
+
+- `Component(name, value, distribution="normal", k=1, sensitivity=1,
+  relative=False, unit=None, correlation=None, dof=inf, type="B",
+  wavelength=None, source="")`: one source of uncertainty as quoted;
+  `standard`, `contribution`. `Component.type_a(name, readings)` from repeats,
+  `Component.wavelength_shift(spectrum, u)` for a wavelength-scale error.
+- `Budget(components, *, value=None, wavelength=None, unit=None, name="",
+  correlations=None)`: `standard()`, `dof()`, `coverage_factor()`,
+  `expanded()`, `shares()`, `contributions()`, `covariance()`,
+  `correlation()`, `at(wavelength)`, `samples(trials)`, `table()`, `report()`,
+  `+`, `without()`, `with_value()`, `to_dict()`/`from_dict()`,
+  `read()`/`write()`.
+- `propagate(function, *budgets, vectorized=False)`: the GUM, through a
+  numerical Jacobian.
+- `monte_carlo(function, *budgets, trials=10000, seed=None,
+  vectorized=False)`: JCGM 101 Monte Carlo.
+- `Propagation`: `value`, `standard`, `covariance`, `correlation()`,
+  `interval(p, shortest=False)`, `expanded()`, `table(output)` (GUM),
+  `report()`, `to_dict()`, and `result[name]` as an `Estimate`.
+- `conformity(value, u, *, minimum=None, maximum=None, rule="simple",
+  coverage=0.9545, dof=inf, guard=None)`: a `Decision` (`outcome`, `passed`,
+  `probability`). `probability_of_conformance(...)`, `coverage_factor(dof, p)`.
+
 ## Reference data
 
 - `ColorMatchingFunction`: wavelength and x-bar/y-bar/z-bar arrays.

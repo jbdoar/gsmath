@@ -97,6 +97,7 @@ if TYPE_CHECKING:
     from .straylight import (LineSpreadScan, StrayLightCalibrationResult, StrayLightCorrection,
                              StrayLightDistribution, StrayLightEvaluation, stray_light_calibration)
     from .io.formats import read_any as read
+    from .uncertainty import Budget, Component, conformity, monte_carlo, propagate
 
 
 _LAZY_IMPORTS = {
@@ -208,6 +209,11 @@ _LAZY_IMPORTS = {
     "StrayLightEvaluation": (".straylight", "StrayLightEvaluation"),
     "stray_light_calibration": (".straylight", "stray_light_calibration"),
     "read": (".io.formats", "read_any"),
+    "Budget": (".uncertainty", "Budget"),
+    "Component": (".uncertainty", "Component"),
+    "propagate": (".uncertainty", "propagate"),
+    "monte_carlo": (".uncertainty", "monte_carlo"),
+    "conformity": (".uncertainty", "conformity"),
 }
 
 __all__ = [
@@ -331,6 +337,13 @@ __all__ = [
 
     # Report
     "report",
+
+    # Uncertainty
+    "Budget",
+    "Component",
+    "propagate",
+    "monte_carlo",
+    "conformity",
 ]
 
 

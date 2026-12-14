@@ -51,6 +51,7 @@ values and units.
 - Camera colorimetry, dark/flat/linearity correction, mosaics, and perspective
 - Declarative profiles, tolerances, comparisons, reports, and DataFrames
 - Stray-light and experimental wavelength-calibration workflows
+- Measurement uncertainty: budgets, the GUM, Monte Carlo and decision rules
 
 ## Documentation
 

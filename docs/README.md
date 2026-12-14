@@ -23,6 +23,7 @@ The documentation is split by purpose:
   MTF, mosaics, raw files, and perspective correction
 - Reproducibility: [measurements and calibration](user-guide.md#measurements-and-calibration)
   and high-dynamic-range exposure series
+- Uncertainty: [budgets, the GUM, Monte Carlo and decision rules](user-guide.md#measurement-uncertainty)
 - Instrument work: [experimental wavelength calibration](user-guide.md#experimental-wavelength-calibration),
   joint lamp profiles, held-out validation, and stray-light correction
 

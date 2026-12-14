@@ -63,6 +63,9 @@ python -m pip install .
   pandas DataFrames, and compact reports.
 - Stray-light distribution and correction matrices, plus a command-line
   workflow for generating and evaluating corrections.
+- Measurement uncertainty: budgets as data, combined by the GUM, propagated
+  through any calculation by the GUM or Monte Carlo (correlation across
+  wavelength included), and pass/fail decision rules.
 
 ## Reference data and citations
 
@@ -1318,6 +1321,154 @@ A series saves with `series.write(path)` and loads with
 calibrated again later. `Calibration.process(measurement, after="Step")`
 resumes a calibration after a named step, for data that has already been
 through the steps before it.
+
+## Measurement uncertainty
+
+`gsmath.uncertainty` turns an uncertainty budget -- the table a lab keeps in a
+spreadsheet -- into something that computes. It follows the GUM
+(JCGM 100), its Monte Carlo supplement (JCGM 101) and, for decisions,
+ILAC-G8.
+
+### Components and budgets
+
+A `Component` is quoted as the source quotes it: an expanded uncertainty with
+its coverage factor `k`, or the half-width of a rectangular, triangular or
+U-shaped distribution. It gives a standard uncertainty `u`, and its
+contribution to the result is `sensitivity * u`, in the result's unit or,
+when `relative=True`, as a fraction of the result. `unit="%"` or `"ppm"`
+scales the quoted value.
+
+```python
+from gsmath.uncertainty import Budget, Component
+
+budget = Budget([
+    Component("reference meter", 1.0, k=2, unit="%", relative=True,
+              source="certificate 2026-123"),
+    Component("distance", 0.5, distribution="rectangular", unit="mm",
+              sensitivity=2 / 500, relative=True),   # inverse square at 500 mm
+    Component("resolution", 0.05, distribution="rectangular"),
+    Component.type_a("repeatability", readings),       # u of the mean, n - 1 dof
+], value=100.0, unit="cd/m^2", name="Luminance")
+
+budget.standard()     # combined standard uncertainty
+budget.dof()          # Welch-Satterthwaite effective degrees of freedom
+budget.expanded()     # k from those degrees of freedom, p = 95.45 %
+print(budget.report())
+budget.table()        # one row per component, as the spreadsheet lays it out
+```
+
+Correlations between components are given by name:
+`Budget([...], correlations={("a", "b"): 0.5})`. Budgets combine with `+`
+(a calibration's components and a measurement's), `without("name")` shows what
+a component costs, and `with_value(...)` reuses components for another result.
+A budget with only relative components works without a value.
+
+Budgets are plain data. `to_dict()` and `write(path)` save them, and
+`Budget.read(path, value=...)` reads JSON or TOML. This is how a budget is
+kept next to the procedure it belongs to:
+
+```toml
+unit = "cd/m^2"
+
+[[components]]
+name = "reference meter"
+value = 1.0
+k = 2
+unit = "%"
+relative = true
+source = "certificate 2026-123"
+
+[[components]]
+name = "resolution"
+value = 0.05
+distribution = "rectangular"
+```
+
+### Spectral budgets
+
+With a spectrum as its value, a budget holds one contribution per wavelength.
+Each component's quoted value and sensitivity may be an array: on the
+spectrum's wavelengths, or on the component's own (`wavelength=`, for a
+certificate at 10 nm steps, which is interpolated). Each component must also
+say how its errors relate across wavelength:
+
+- `correlation="full"`: one error moves every wavelength together, such as a
+  lamp's scale, a distance or a wavelength shift;
+- `correlation="none"`: independent at each wavelength, such as detector
+  noise;
+- `correlation=L`: correlated over about `L` nm, as `exp(-|Δλ| / L)`.
+
+The choice changes little in the uncertainty at any one wavelength. It changes
+a great deal in anything computed from the whole spectrum: an error that is
+fully correlated adds up linearly in an integral and cancels in a
+chromaticity, while an independent one does the opposite. So spectral
+budgets require it.
+
+```python
+budget = Budget([
+    Component("lamp", certificate_u, k=2, unit="%", relative=True,
+              wavelength=certificate_nm, correlation=50.0),
+    Component.type_a("noise", repeated_spectra, relative=True),
+    Component.wavelength_shift(spectrum, 0.2),   # 0.2 nm (k=1), via the slope
+], value=spectrum)
+
+budget.standard()           # per wavelength
+budget.covariance()         # between every pair of wavelengths
+budget.at(555).report()     # the spreadsheet view at one wavelength
+```
+
+### Propagating: the GUM and Monte Carlo
+
+`propagate` (the GUM's linearisation) and `monte_carlo` (JCGM 101) carry
+budgets through any calculation. They take a function and one budget per
+argument. The function receives what each budget's value was, so a spectrum
+comes in as a spectrum. It returns a number, a sequence or a mapping:
+
+```python
+from gsmath.uncertainty import propagate, monte_carlo
+
+def chromaticity(s):
+    return dict(zip("xy", s.color().xy))
+
+gum = propagate(chromaticity, budget)
+mc = monte_carlo(chromaticity, budget, trials=20_000, seed=1)
+gum["x"].standard, mc["x"].interval()
+gum.table("x")          # each source's contribution to x, largest first
+gum.correlation()       # between x and y
+```
+
+Components with the same name in several budgets are one source: one draw per
+trial, and fully correlated in the GUM. A standard lamp behind both a
+measurement and its reference therefore cancels in their ratio:
+
+```python
+ratio = propagate(lambda m, r: m.power().integral / r.power().integral,
+                  measured_budget, reference_budget)
+```
+
+Monte Carlo draws every component in its own distribution, with its
+correlations across wavelength and with other components. It is the check on
+the GUM where the function is far from linear (CCT, a ratio of small numbers)
+or where non-normal components dominate. Its estimate is the mean of the
+trials; `interval(p)` gives the central interval, or `shortest=True` the
+shortest one. With `vectorized=True`, the function takes arrays with a leading
+trial axis and is called once per batch, which is much faster for simple
+models. For two significant digits in a 95 % interval, JCGM 101 suggests
+around 10^6 trials. 10^4 is plenty for a standard uncertainty.
+
+### Pass or fail
+
+`conformity(value, u, minimum=..., maximum=..., rule=...)` decides with the
+uncertainty in view, and reports the probability of conformance:
+
+- `"simple"`: pass within the limits; the uncertainty is reported only.
+- `"guarded"`: pass only inside the limits by the expanded uncertainty (or
+  `guard=`), and fail otherwise.
+- `"non-binary"`: pass or fail when the whole interval is inside or outside,
+  otherwise a conditional pass or a conditional fail.
+
+A propagated estimate decides with its own degrees of freedom:
+`gum["x"].conformity(maximum=0.45, rule="guarded")`.
 
 ## Experimental wavelength calibration
 
