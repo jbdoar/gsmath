@@ -1456,6 +1456,60 @@ trial axis and is called once per batch, which is much faster for simple
 models. For two significant digits in a 95 % interval, JCGM 101 suggests
 around 10^6 trials. 10^4 is plenty for a standard uncertainty.
 
+### Through a calibration
+
+A measurement's budget goes through its calibration, so a processed spectrum
+knows its own uncertainty:
+
+- The measurement's `uncertainty` holds the raw spectrum's components, for
+  example its noise from repeated scans (`Component.type_a`). Its
+  `dark_uncertainty` holds the dark's.
+- Steps bring their own:
+  - `Responsivity(r, uncertainty=...)`: the responsivity's own budget, which
+    is the calibration file's;
+  - `PerExposure(uncertainty=...)`: the exposure time's error;
+  - `StrayLight(correction, uncertainty=...)`: what the correction leaves.
+- The processed spectrum carries every component, still separate. Pass it
+  to `propagate` or `monte_carlo` for anything computed from the spectrum:
+
+```python
+measurement = Measurement(raw, dark=dark, exposure=Q_(100, "ms"),
+                          uncertainty=[Component.type_a("noise", scans)],
+                          dark_uncertainty=[Component("dark noise", 5.0,
+                                                      correlation="none")])
+radiance = Calibration("radiance", [
+    SubtractDark(),
+    PerExposure(uncertainty=Component("exposure", 0.1, unit="%", relative=True)),
+    Responsivity(responsivity, uncertainty=Budget.read("lamp_budget.toml")),
+])
+spectrum = measurement.process(radiance)
+budget = spectrum.uncertainty()       # or Budget.of(spectrum)
+budget.at(550).report()
+propagate(lambda s: s.color().xy, budget)
+```
+
+How each step carries the budget:
+
+- **Linear at each wavelength** (dark, exposure, responsivity): exactly.
+  Each step's gain is found by applying the step itself.
+- **A stray-light matrix**: fully correlated components go through the
+  matrix exactly. For the others the variance does, and the small
+  correlation the matrix adds between wavelengths is neglected.
+- **A new wavelength axis**: contributions stay with their pixels.
+- **Despiking and smoothing**: carried as if the data were unchanged, and
+  recorded as approximate.
+- **A step that can't carry a budget** ends it, and the result's processing
+  record says where (`"stopped at"`).
+
+The budget is saved with measurements, calibrations and results in their
+`.gsmath` files, and is part of the calibration's fingerprint. Components
+from different sources need different names, since components with the same
+name are one source. Images aren't carried yet.
+
+The budget is keyed to the spectrum's values. After any arithmetic, trimming
+or resampling, `uncertainty()` refuses rather than give a budget that no
+longer applies.
+
 ### Pass or fail
 
 `conformity(value, u, minimum=..., maximum=..., rule=...)` decides with the

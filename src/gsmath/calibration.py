@@ -23,6 +23,15 @@ A step whose input a measurement lacks (SubtractDark without a dark) raises,
 unless it is ``optional``, when it is skipped. The processed data's metadata
 records the calibration's name and fingerprint and which steps were applied
 and skipped, so partly processed data can't pass for fully calibrated data.
+
+Uncertainty budgets (:mod:`gsmath.uncertainty`) go through too. A
+measurement's ``uncertainty`` holds its raw spectrum's components (noise, say)
+and ``dark_uncertainty`` its dark's. A step may bring its own: a
+Responsivity the calibration file's budget, PerExposure the exposure time's
+error, StrayLight the correction's. Each step carries the budget on
+(:meth:`Step.propagate`), and the processed spectrum keeps it --
+``spectrum.uncertainty()`` -- with every component still separate, so its
+correlation across wavelength is known to whatever is computed from it.
 """
 
 from __future__ import annotations
@@ -82,6 +91,22 @@ class Step:
     def apply(self, data, measurement):
         raise NotImplementedError
 
+    approximate = False
+    """True if :meth:`propagate` carries the budget approximately (a step
+    that isn't linear: despiking, smoothing), as the result's processing
+    record then says."""
+
+    def propagate(self, budget, before, after, measurement):
+        """The budget of this step's output (``after``), from its input's
+        (``before``'s): see :mod:`gsmath.uncertainty.carry`. None, the
+        default, means the step can't carry one, and the result has no
+        budget."""
+        return None
+
+    def _own_budget(self):
+        own = getattr(self, "uncertainty", None)
+        return [] if own is None else [own]
+
     def parameters(self) -> dict:
         """What determines this step's effect, for the calibration's
         fingerprint: by default its :meth:`arguments`, each fingerprinted.
@@ -108,9 +133,21 @@ class SubtractDark(Step):
     def apply(self, data, measurement):
         return data - measurement.dark
 
+    def propagate(self, budget, before, after, measurement):
+        from .uncertainty import carry
+        dark = carry.subtracted(measurement.dark_uncertainty, measurement.dark, -1.0)
+        return carry.elementwise(self, budget, before, after, measurement,
+                                 added=[] if dark is None else [dark])
+
 
 class PerExposure(Step):
-    """Divide by the measurement's exposure (integration) time."""
+    """Divide by the measurement's exposure (integration) time. ``uncertainty``
+    is the time's own error (a Component or Budget, relative to the result:
+    the exposure's relative error is the result's)."""
+
+    def __init__(self, *, uncertainty=None, optional: bool = False):
+        super().__init__(optional=optional)
+        self.uncertainty = _budget(uncertainty)
 
     def missing(self, measurement):
         return None if measurement.exposure is not None else "an exposure time"
@@ -124,20 +161,45 @@ class PerExposure(Step):
                                  "channels")
         return data / exposure
 
+    def propagate(self, budget, before, after, measurement):
+        from .uncertainty import carry
+        return carry.elementwise(self, budget, before, after, measurement,
+                                 added=self._own_budget())
+
+    def arguments(self):
+        return {} if self.uncertainty is None else {"uncertainty": self.uncertainty}
+
 
 class Responsivity(Step):
     """Multiply by a responsivity: a number or quantity, or data on the same
-    grid (a Spectrum for spectra; per-pixel data for images)."""
+    grid (a Spectrum for spectra; per-pixel data for images). ``uncertainty``
+    is the responsivity's own budget -- its calibration's components, relative
+    or in the responsivity's unit."""
 
-    def __init__(self, responsivity, *, optional: bool = False):
+    def __init__(self, responsivity, *, uncertainty=None, optional: bool = False):
         super().__init__(optional=optional)
         self.responsivity = responsivity
+        self.uncertainty = _budget(uncertainty)
 
     def apply(self, data, measurement):
         return data * self.responsivity
 
+    def propagate(self, budget, before, after, measurement):
+        from .uncertainty import carry
+        own = None
+        if self.uncertainty is not None:
+            value = self.responsivity
+            if units.is_quantity(value):
+                value = value.magnitude
+            own = carry.factor(self.uncertainty, value)
+        return carry.elementwise(self, budget, before, after, measurement,
+                                 added=[] if own is None else [own])
+
     def arguments(self):
-        return {"responsivity": self.responsivity}
+        arguments = {"responsivity": self.responsivity}
+        if self.uncertainty is not None:
+            arguments["uncertainty"] = self.uncertainty
+        return arguments
 
 
 class FlatField(Step):
@@ -202,23 +264,37 @@ class ColorMatrix(Step):
 
 
 class StrayLight(Step):
-    """Apply a stray-light correction matrix to a spectrum."""
+    """Apply a stray-light correction matrix to a spectrum. ``uncertainty``
+    is the correction's own (what's left of the stray light after it, say),
+    relative to the result or in its unit."""
 
-    def __init__(self, correction, *, optional: bool = False):
+    def __init__(self, correction, *, uncertainty=None, optional: bool = False):
         super().__init__(optional=optional)
         self.correction = correction
+        self.uncertainty = _budget(uncertainty)
 
     def apply(self, data, measurement):
         if not np.array_equal(data.wavelength, self.correction.wavelength):
             raise ValueError("the spectrum's wavelength grid doesn't match the stray-light matrix")
         return data.copy(values=self.correction.apply_matrix(np.asarray(data.values, dtype=float)))
 
+    def propagate(self, budget, before, after, measurement):
+        from .uncertainty import carry
+        return carry.matrix(budget, before, after, self.correction.values,
+                            added=self._own_budget())
+
     def parameters(self):  # predates the default: kept for saved fingerprints
-        return {"wavelength": fingerprint_value(self.correction.wavelength),
-                "matrix": fingerprint_value(self.correction.values)}
+        parameters = {"wavelength": fingerprint_value(self.correction.wavelength),
+                      "matrix": fingerprint_value(self.correction.values)}
+        if self.uncertainty is not None:
+            parameters["uncertainty"] = fingerprint_value(self.uncertainty)
+        return parameters
 
     def arguments(self):
-        return {"correction": self.correction}
+        arguments = {"correction": self.correction}
+        if self.uncertainty is not None:
+            arguments["uncertainty"] = self.uncertainty
+        return arguments
 
 
 class WavelengthAxis(Step):
@@ -241,6 +317,10 @@ class WavelengthAxis(Step):
         metadata = dict(result.metadata)
         metadata["step_report"] = self.solution.report
         return result.copy(metadata=metadata)
+
+    def propagate(self, budget, before, after, measurement):
+        from .uncertainty import carry
+        return carry.unchanged(budget, after)
 
     def parameters(self):  # predates the default: kept for saved fingerprints
         return self.solution.report
@@ -313,6 +393,7 @@ class Calibration:
         if until is not None and until not in {step.name for step in steps}:
             raise ValueError(f"{self.name!r}: step {until!r} does not come after {after!r}")
         data, applied, skipped, reports = measurement.raw, [], [], {}
+        budget, carried = self._starting_budget(measurement, steps, after), {}
         for step in steps:
             need = step.missing(measurement)
             if need is not None:
@@ -320,8 +401,15 @@ class Calibration:
                     raise ValueError(f"{self.name!r}: {step.name} needs {need}")
                 skipped.append(step.name)
             else:
+                before = data
                 data = step.apply(data, measurement)
                 applied.append(step.name)
+                if budget is not None:
+                    budget = step.propagate(budget, before, data, measurement)
+                    if budget is None:
+                        carried["stopped at"] = step.name
+                    elif step.approximate:
+                        carried.setdefault("approximate", []).append(step.name)
                 found = getattr(data, "metadata", None) or {}
                 if "step_report" in found:  # what the step did (Despike: the spikes)
                     found = dict(found)
@@ -341,8 +429,30 @@ class Calibration:
             metadata["processing"]["after"] = after
         if reports:
             metadata["processing"]["reports"] = reports
+        if budget is not None:
+            from .uncertainty import carry
+            carry.attach(metadata, budget, data.values)
+            metadata["processing"]["uncertainty"] = {"components": len(budget), **carried}
+        elif carried:
+            metadata.pop("uncertainty", None)
+            metadata["processing"]["uncertainty"] = carried
         label = measurement.label or getattr(measurement.raw, "label", "")
         return data.copy(label=label, metadata=metadata)
+
+    def _starting_budget(self, measurement, steps, after):
+        """The raw data's budget, if there's any uncertainty to carry: the
+        measurement's, a dark's, or a step's own. Spectra only (for now)."""
+        given = (getattr(measurement, "uncertainty", None),
+                 getattr(measurement, "dark_uncertainty", None),
+                 *(getattr(step, "uncertainty", None) for step in steps))
+        if all(item is None for item in given) or after is not None:
+            return None
+        raw = measurement.raw
+        if not (hasattr(raw, "wavelength") and np.ndim(raw.values) == 1):
+            raise ValueError("uncertainty budgets are carried for spectra (not yet images)")
+        from .uncertainty import Budget
+        own = getattr(measurement, "uncertainty", None)
+        return Budget([], value=raw) if own is None else own.with_value(raw)
 
 
 def fingerprint_value(value):
@@ -358,6 +468,9 @@ def fingerprint_value(value):
         return [float(value.magnitude), units.format_unit(value.units)]
     if isinstance(value, (list, tuple)):
         return [fingerprint_value(item) for item in value]
+    if _is_budget(value):
+        text = json.dumps(value.to_dict(include_value=False), sort_keys=True)
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
     if hasattr(value, "values") and hasattr(value, "wavelength"):  # a Spectrum
         return [fingerprint_value(value.wavelength), fingerprint_value(value.values),
                 units.format_unit(value.value_unit)]
@@ -372,3 +485,19 @@ def fingerprint_value(value):
         return found
     array = np.ascontiguousarray(value)
     return hashlib.sha256(array.tobytes() + str(array.dtype).encode()).hexdigest()[:16]
+
+
+def _is_budget(value):
+    """True for an uncertainty Budget (without importing the module when
+    nothing has made one)."""
+    import sys
+    module = sys.modules.get("gsmath.uncertainty.budget")
+    return module is not None and isinstance(value, module.Budget)
+
+
+def _budget(uncertainty):
+    """A step's ``uncertainty`` argument as a Budget (or None)."""
+    if uncertainty is None:
+        return None
+    from .uncertainty.carry import as_budget
+    return as_budget(uncertainty)

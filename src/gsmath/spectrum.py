@@ -235,6 +235,13 @@ class Spectrum(Series):
         from .analysis import PowerAnalysis
         return self._get_analysis(PowerAnalysis, **kwargs)
     
+    def uncertainty(self):
+        """The uncertainty budget this spectrum carries (from processing a
+        measurement that had one: see :meth:`gsmath.Calibration.process`),
+        or None. Raises if the values changed since the budget was made."""
+        from .uncertainty.carry import attached
+        return attached(self)
+
     def stats(self, **kwargs):
         """Return a cached descriptive-statistics analysis."""
         from .analysis import StatisticsAnalysis

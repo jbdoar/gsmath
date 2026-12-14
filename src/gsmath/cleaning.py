@@ -78,6 +78,14 @@ class Despike(Step):
         super().__init__(optional=optional)
         self.threshold, self.window, self.relative = float(threshold), int(window), float(relative)
 
+    approximate = True
+
+    def propagate(self, budget, before, after, measurement):
+        """Carried as if unchanged: only the replaced pixels change, and their
+        uncertainty is that of their neighbours' prediction."""
+        from .uncertainty import carry
+        return carry.unchanged(budget, after)
+
     def apply(self, data, measurement):
         values = np.asarray(data.values, dtype=float)
         cleaned, spikes = despike(values, self.threshold, self.window, self.relative)
@@ -160,6 +168,14 @@ class AdaptiveSmooth(Step):
                  optional: bool = False):
         super().__init__(optional=optional)
         self.window, self.order, self.snr = int(window), int(order), float(snr)
+
+    approximate = True
+
+    def propagate(self, budget, before, after, measurement):
+        """Carried as if unchanged: conservative, as smoothing only
+        lowers the noise."""
+        from .uncertainty import carry
+        return carry.unchanged(budget, after)
 
     def apply(self, data, measurement):
         values = np.asarray(data.values, dtype=float)

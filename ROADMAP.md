@@ -9,11 +9,15 @@ when it lands.
 `gsmath.uncertainty` has budgets, the GUM, Monte Carlo and decision rules.
 Still to do:
 
-- **Spectra carry their budgets.** A processed spectrum keeps its budget's
-  components (not just a total) through `Calibration` steps: dark
-  subtraction adds the dark's noise, responsivity brings the calibration
-  file's own budget, and the result's budget is saved in `.gsmath`. Every
-  saved result then says how it got its uncertainty.
+- **More steps carry budgets.** `WavelengthAxis` could add the wavelength
+  solution's own uncertainty, via the spectrum's slope. Exposure series
+  could combine their measurements' budgets. Images could carry them too,
+  per pixel.
+- **Making the calibration file's budget.** When a responsivity is made
+  from a standard lamp, it should get its budget too: the lamp certificate,
+  distance, current, and the noise of the reference measurement.
+- **Lighter and harder record budgets.** Measure runs should save each
+  instrument's noise (and the calibration's budget) with the measurement.
 - **Rebuild one of the lab's existing spreadsheet budgets exactly**, as the
   first real check, then each of the others.
 - **Monte Carlo through a whole calibration**: draw raw spectra, darks and

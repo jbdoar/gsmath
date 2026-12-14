@@ -240,7 +240,20 @@ class Codec:
     container: bool = False
 
 
+def _is_budget(value):
+    from ..calibration import _is_budget as test
+    return test(value)
+
+
+def _budget_from_payload(payload):
+    from ..uncertainty import Budget
+    return Budget.from_dict(payload["budget"])
+
+
 CODECS: list[Codec] = [
+    Codec("uncertainty_budget", _is_budget,
+          lambda v: {"budget": to_builtin(v.to_dict(include_value=False))},
+          _budget_from_payload),
     Codec("wavelength_calibration", _is("..wavelength", "WavelengthCalibration"),
           _wavelength_calibration_payload, _wavelength_calibration_from_payload),
     Codec("spectrum", lambda v: isinstance(v, Spectrum), _spectrum_payload,
@@ -340,6 +353,10 @@ def _measurement_payload(measurement):
         temperature = measurement.temperature
         payload["temperature"] = {"value": float(temperature.magnitude),
                                   "unit": _unit_text(temperature.units)}
+    for name in ("uncertainty", "dark_uncertainty"):  # likewise
+        budget = getattr(measurement, name, None)
+        if budget is not None:
+            payload[name] = to_builtin(budget.to_dict(include_value=False))
     return payload
 
 
@@ -363,7 +380,16 @@ def _measurement_from_payload(data):
         instrument=data["instrument"],
         metadata=data["metadata"],
         calibration=data.get("calibration", {}),
+        uncertainty=_budget_or_none(data.get("uncertainty")),
+        dark_uncertainty=_budget_or_none(data.get("dark_uncertainty")),
     )
+
+
+def _budget_or_none(data):
+    if data is None:
+        return None
+    from ..uncertainty import Budget
+    return Budget.from_dict(data)
 
 
 def _exposure_series_payload(series):

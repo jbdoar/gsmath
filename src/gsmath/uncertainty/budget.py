@@ -102,6 +102,11 @@ class Budget:
             value = np.asarray(value, dtype=float)
             if value.ndim > 1:
                 raise ValueError("a budget is for one number or one per wavelength")
+        if wavelength is None and value is None:
+            grids = [c.wavelength for c in self.components if c.wavelength is not None]
+            if grids and all(g.shape == grids[0].shape and np.allclose(g, grids[0])
+                             for g in grids):
+                wavelength = grids[0]  # until a value puts it on the data's own
         if wavelength is not None:
             wavelength = np.asarray(wavelength, dtype=float)
             if wavelength.ndim != 1 or np.any(np.diff(wavelength) <= 0):
@@ -458,6 +463,13 @@ class Budget:
         return cls(components, value=value, wavelength=wavelength, unit=data.get("unit"),
                    name=data.get("name", ""), correlations=data.get("correlations"),
                    metadata=data.get("metadata"))
+
+    @classmethod
+    def of(cls, spectrum):
+        """The budget a processed spectrum carries, or None (see
+        :meth:`gsmath.Spectrum.uncertainty`)."""
+        from .carry import attached
+        return attached(spectrum)
 
     @classmethod
     def read(cls, path, *, value=None):

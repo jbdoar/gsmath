@@ -45,6 +45,13 @@ class Measurement:
     temperature: object = None
     """The sensor's temperature during the acquisition, a quantity such as
     ``units.Q_(31.5, 'degC')``: what a temperature-dependent dark model needs."""
+    uncertainty: object = None
+    """The raw data's uncertainty budget (:class:`gsmath.uncertainty.Budget`,
+    or a component or list of them): its noise, say, from repeated scans
+    (``Component.type_a``). Processing carries it through the calibration."""
+    dark_uncertainty: object = None
+    """The dark's uncertainty budget, likewise (its components need names of
+    their own: a dark's noise is not the raw data's)."""
 
     def __post_init__(self):
         if self.dark is not None and type(self.dark) is not type(self.raw):
@@ -53,6 +60,10 @@ class Measurement:
             raise TypeError("exposure must be a quantity with a time unit, e.g. Q_(10, 'ms')")
         if self.exposure is not None and np.ndim(self.exposure.magnitude) > 1:
             raise ValueError("exposure is one time, or one per channel")
+        for name in ("uncertainty", "dark_uncertainty"):
+            if getattr(self, name) is not None:
+                from .uncertainty.carry import as_budget
+                object.__setattr__(self, name, as_budget(getattr(self, name)))
         if self.temperature is not None and not (units.is_quantity(self.temperature)
                                                  and self.temperature.check("[temperature]")):
             raise TypeError("temperature must be a temperature quantity, e.g. Q_(31.5, 'degC')")

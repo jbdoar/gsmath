@@ -198,6 +198,12 @@ and `conformity` are also exported by `gsmath`.
 - `Propagation`: `value`, `standard`, `covariance`, `correlation()`,
   `interval(p, shortest=False)`, `expanded()`, `table(output)` (GUM),
   `report()`, `to_dict()`, and `result[name]` as an `Estimate`.
+- `Measurement(..., uncertainty=None, dark_uncertainty=None)`,
+  `Responsivity(r, uncertainty=None)`, `PerExposure(uncertainty=None)`,
+  `StrayLight(c, uncertainty=None)`: budgets carried through
+  `Calibration.process`. `Step.propagate(budget, before, after, measurement)`
+  lets a step of your own carry one. `Spectrum.uncertainty()` and
+  `Budget.of(spectrum)` return a processed spectrum's budget.
 - `conformity(value, u, *, minimum=None, maximum=None, rule="simple",
   coverage=0.9545, dof=inf, guard=None)`: a `Decision` (`outcome`, `passed`,
   `probability`). `probability_of_conformance(...)`, `coverage_factor(dof, p)`.
