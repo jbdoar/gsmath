@@ -32,8 +32,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from gsmath.straylight import (
-    INTERPOLATIONS, ONE_COUNT, StrayLightCorrection, characterize_scan, evaluate_correction, plot_correction,
-    read_line_scan, read_line_scans, stray_light_calibration, write_rows,
+    INTERPOLATIONS, MAX_SPIKE, ONE_COUNT, StrayLightCorrection, characterize_scan, evaluate_correction,
+    plot_correction, read_line_scan, read_line_scans, stray_light_calibration, write_rows,
 )
 
 GRID_TOLERANCE = 0.01  # of a pixel: closer than this is the same pixel
@@ -54,7 +54,7 @@ def calibrate(args) -> int:
         scans, max_center_error_nm=args.max_center_error, band_factor=args.band_factor,
         suppression=args.suppression, one_count=args.one_count,
         gaussian_sigma=args.gaussian_sigma, min_accepted=args.min_accepted,
-        interpolation=args.interpolation)
+        interpolation=args.interpolation, max_spike=args.max_spike)
     matrix = result.write(args.output)
     (args.output / "evaluation.txt").write_text(result.evaluation.table() + "\n", encoding="utf-8")
     accepted = result.accepted
@@ -70,7 +70,8 @@ def evaluate(args) -> int:
     scans = read_line_scans(args.directory, args.scan_glob)
     correction = StrayLightCorrection.read(args.matrix, scans[0].spectrum.wavelength)
     scans = [characterize_scan(s, max_center_error_nm=args.max_center_error,
-                               band_factor=args.band_factor, guard_fwhm=0.0) for s in scans]
+                               band_factor=args.band_factor, guard_fwhm=0.0,
+                               max_spike=None) for s in scans]
     evaluation = evaluate_correction(correction, scans, band_factor=args.band_factor)
     args.output.mkdir(parents=True, exist_ok=True)
     write_rows(evaluation.rows(), args.output / "evaluation.csv")
@@ -227,6 +228,10 @@ def parser():
     c.add_argument("--interpolation", choices=INTERPOLATIONS, default="shifted",
                    help="How D is filled in between scans: shifted (in distance from the line) or "
                         "linear (at fixed detector wavelength).")
+    c.add_argument("--max-spike", type=float, default=MAX_SPIKE, metavar="FRACTION",
+                   help="Reject a scan with an out-of-band one-sample spike (cosmic ray, hot pixel) "
+                        "standing more than this fraction of the peak above both neighbours; "
+                        "use 0 to disable.")
     c.add_argument("--min-accepted", type=int, default=2, metavar="N",
                    help="Fewest accepted scans to build a matrix from.")
     c.set_defaults(func=calibrate)

@@ -231,8 +231,13 @@ Building a correction from monochromator line scans (`gsmath.straylight`):
 
 - `LineSpreadScan(spectrum, set_wavelength_nm, label="")`: one dark-subtracted
   scan; `characterize_scan(scan, max_center_error_nm=2.5, band_factor=3.0,
-  guard_fwhm=1.0)` returns it with its centre, FWHM and accepted/rejected
-  status.
+  guard_fwhm=1.0, max_spike=MAX_SPIKE)` returns it with its centre, FWHM and
+  accepted/rejected status. A scan with an out-of-band one-sample spike (a
+  cosmic ray or hot pixel) more than `max_spike` (default 0.01) of its peak
+  above both neighbours is rejected, since the spike would otherwise become
+  false stray light in D; `max_spike=0` turns the check off.
+  `largest_spike(scan, band_factor=3.0)` gives the tallest such spike as
+  `(index, height)`.
 - `read_line_scans(directory, pattern="StrayLight_*.csv")`: the scans listed
   in the directory's `manifest.csv` (`file`, `set_wavelength_nm`), or named
   `StrayLight_<nm>`; native measurements (dark subtracted) or spectra,
