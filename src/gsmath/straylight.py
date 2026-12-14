@@ -8,7 +8,8 @@ its line spread function (LSF), at each set wavelength. From those scans:
 
 - :func:`characterize_scan` finds each scan's peak centre and width, and
   rejects scans whose peak is missing, off its set wavelength, or too near the
-  detector's ends for its band to be measured;
+  detector's ends for its band to be measured, and scans with a one-sample
+  spike (a cosmic ray or hot pixel) out of band;
 - :func:`build_distribution` turns the accepted scans into the distribution
   matrix D: column j is the out-of-band signal, relative to the in-band sum,
   for a line at the j-th detector wavelength (interpolated between scans, by
@@ -278,14 +279,44 @@ def in_band(scan: LineSpreadScan, wavelength, band_factor: float):
     return np.abs(np.asarray(wavelength) - scan.center_nm) < scan.fwhm_nm / 2 * band_factor
 
 
+MAX_SPIKE = 0.01
+"""Default height, relative to the peak, above which an out-of-band
+single-sample spike rejects a scan."""
+
+
+def largest_spike(scan: LineSpreadScan, band_factor: float = 3.0):
+    """The tallest out-of-band single-sample spike in a characterised scan:
+    ``(index, height)``, the height being how far the sample stands above the
+    higher of its two neighbours, relative to the peak; ``(None, 0.0)`` when
+    there is none.
+
+    A cosmic ray or a transient hot pixel in the light frame is one sample
+    tall and narrow; stray light is broad, so it never stands above both
+    neighbours by much. Left in, a spike becomes a false stray-light element
+    of D for every line near that scan's.
+    """
+    y = np.asarray(scan.spectrum.values, dtype=float)
+    peak = np.nanmax(y)
+    if len(y) < 3 or not np.isfinite(peak) or peak <= 0:
+        return None, 0.0
+    height = (y[1:-1] - np.maximum(y[:-2], y[2:])) / peak
+    height[in_band(scan, scan.spectrum.wavelength[1:-1], band_factor)] = 0.0
+    height = np.nan_to_num(height, nan=0.0)
+    i = int(np.argmax(height))
+    return (i + 1, float(height[i])) if height[i] > 0 else (None, 0.0)
+
+
 def characterize_scan(scan: LineSpreadScan, *, max_center_error_nm: float = 2.5,
-                      band_factor: float = 3.0, guard_fwhm: float = 1.0) -> LineSpreadScan:
+                      band_factor: float = 3.0, guard_fwhm: float = 1.0,
+                      max_spike: float | None = MAX_SPIKE) -> LineSpreadScan:
     """``scan`` with its peak centre and width, accepted or rejected.
 
     A scan is rejected when it has no single primary peak, the peak's
     half-maximum crossings aren't both found, the centre is more than
-    ``max_center_error_nm`` from the set wavelength, or the in-band region
-    plus ``guard_fwhm`` widths runs off either end of the detector.
+    ``max_center_error_nm`` from the set wavelength, the in-band region
+    plus ``guard_fwhm`` widths runs off either end of the detector, or an
+    out-of-band sample spikes more than ``max_spike`` of the peak above both
+    its neighbours (:func:`largest_spike`; 0 or None: no spike check).
     """
     peaks = scan.spectrum.peaks(primary_only=True)
     if len(peaks.peak_indices) != 1:
@@ -305,6 +336,12 @@ def characterize_scan(scan: LineSpreadScan, *, max_center_error_nm: float = 2.5,
     reach = fwhm / 2 * band_factor + fwhm * guard_fwhm
     if center - reach < x[0] or center + reach > x[-1]:
         return replace(scan, status="rejected", reason="insufficient edge margin")
+    if max_spike:
+        index, height = largest_spike(scan, band_factor)
+        if height > max_spike:
+            return replace(scan, status="rejected",
+                           reason=f"spike {height:.2%} of peak at {x[index]:.1f} nm "
+                                  f"> {max_spike:.2%}")
     return replace(scan, status="accepted", reason=None)
 
 
@@ -642,13 +679,15 @@ class StrayLightCalibrationResult(Result):
 def stray_light_calibration(scans, *, max_center_error_nm: float = 2.5, band_factor: float = 3.0,
                             suppression: float = 1.0, one_count: float = ONE_COUNT,
                             gaussian_sigma: float = 1.0, guard_fwhm: float = 1.0,
-                            min_accepted: int = 2, interpolation: str = "shifted"
+                            min_accepted: int = 2, interpolation: str = "shifted",
+                            max_spike: float | None = MAX_SPIKE
                             ) -> StrayLightCalibrationResult:
     """Characterise the scans, build D and C from the accepted ones, and
     evaluate C on them. Raises ValueError with fewer than ``min_accepted``
     accepted scans."""
     scans = tuple(characterize_scan(s, max_center_error_nm=max_center_error_nm,
-                                    band_factor=band_factor, guard_fwhm=guard_fwhm)
+                                    band_factor=band_factor, guard_fwhm=guard_fwhm,
+                                    max_spike=max_spike)
                   for s in scans)
     accepted = [s for s in scans if s.accepted]
     needed = max(2, min_accepted)
@@ -661,7 +700,7 @@ def stray_light_calibration(scans, *, max_center_error_nm: float = 2.5, band_fac
     settings = {"max_center_error_nm": max_center_error_nm, "band_factor": band_factor,
                 "suppression": suppression, "one_count": one_count,
                 "gaussian_sigma": gaussian_sigma, "guard_fwhm": guard_fwhm,
-                "interpolation": interpolation}
+                "interpolation": interpolation, "max_spike": max_spike}
     evaluation = evaluate_correction(correction, accepted, band_factor=band_factor)
     return StrayLightCalibrationResult(scans, distribution, correction, evaluation, settings)
 

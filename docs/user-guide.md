@@ -671,7 +671,13 @@ or named `StrayLight_<nm>.csv`; each is a native measurement or spectrum, a
 LightTouch export or a two-column CSV. The science is in
 `gsmath.straylight`: `characterize_scan`, `build_distribution`,
 `evaluate_correction`, and `stray_light_calibration` for all of it in one
-call. `gsmath-spectral-color-error` compares two
+call. Calibration rejects a scan whose peak is off its set wavelength
+(`--max-center-error`), too near the detector's ends, or that has an
+out-of-band one-sample spike (a cosmic ray or hot pixel in the light frame)
+more than `--max-spike` (default 0.01) of its peak above both neighbours: left
+in, the spike becomes a false stray-light element of D for every line near
+that scan's. Each rejection and its reason is listed in `scans.csv`.
+`gsmath-spectral-color-error` compares two
 LightTouch spectra and writes a chromaticity-error plot. These commands accept
 ordinary platform-native paths and create their output directories as needed.
 The stray-light generator writes grid-bearing native `D.gsmath` and

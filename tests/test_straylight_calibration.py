@@ -42,6 +42,48 @@ def test_characterize_accepts_a_clean_line_and_rejects_bad_ones():
     assert edge.status == "rejected" and edge.reason == "insufficient edge margin"
 
 
+def with_spike(scan, at_nm, height):
+    """``scan`` with one sample raised by ``height`` of its peak."""
+    y = scan.spectrum.values.copy()
+    y[np.argmin(np.abs(X - at_nm))] += height * y.max()
+    return LineSpreadScan(Spectrum(wavelength=X.copy(), values=y, label=scan.spectrum.label,
+                                   wavelength_unit="nm", value_unit="count"),
+                          scan.set_wavelength_nm, label=scan.label)
+
+
+def test_characterize_rejects_an_out_of_band_spike():
+    clean = scans([600])[0]
+    assert characterize_scan(clean).accepted  # a broad pedestal is not a spike
+
+    spiky = characterize_scan(with_spike(clean, 420.0, 0.05))
+    assert spiky.status == "rejected"
+    assert spiky.reason.startswith("spike 5.00% of peak at 420.0 nm")
+    assert spiky.center_nm == pytest.approx(600, abs=0.1)
+
+    assert characterize_scan(with_spike(clean, 420.0, 0.005)).accepted  # below the threshold
+    assert characterize_scan(with_spike(clean, 420.0, 0.05), max_spike=0).accepted  # check off
+    assert characterize_scan(with_spike(clean, 420.0, 0.05), max_spike=0.1).accepted
+    assert characterize_scan(with_spike(clean, 601.0, 0.05)).accepted  # in band: the line's own
+
+
+def test_a_spike_left_in_becomes_false_stray_light():
+    """A spiky scan's spike shows up in D for lines near it unless the scan is
+    rejected, which the calibration does by default."""
+    data = scans()
+    data[13] = with_spike(data[13], 420.0, 0.05)  # the 600 nm scan
+    row, column = np.argmin(np.abs(X - 420.0)), np.argmin(np.abs(X - 600.0))
+    kept = stray_light_calibration(data, max_spike=0)
+    despiked = stray_light_calibration(data)
+    clean = stray_light_calibration(scans())
+    assert len(despiked.accepted) == len(kept.accepted) - 1
+    assert [s.label for s in despiked.scans if not s.accepted] == ["StrayLight_600.csv"]
+    assert despiked.settings["max_spike"] == 0.01
+    spike_d = kept.distribution.values[row, column]
+    assert spike_d > 10 * clean.distribution.values[row, column]
+    assert despiked.distribution.values[row, column] == pytest.approx(
+        clean.distribution.values[row, column], rel=0.05)
+
+
 def test_correction_removes_most_of_the_out_of_band_signal():
     result = stray_light_calibration(scans(), min_accepted=10)
     assert len(result.accepted) == len(result.scans) == 27
