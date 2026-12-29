@@ -67,8 +67,9 @@ the image's physical coordinate map.
 - `Measurement(raw, dark=None, exposure=None, ..., calibration={})`: raw data
   plus acquisition context, settings, instrument identity, and a calibration
   reference. `process()` applies a `Calibration`.
-- `ExposureSeries(measurements, saturation="auto", ...)`: combine multiple
-  exposure times while rejecting saturated elements, then finish calibration.
+- `ExposureSeries(measurements, saturation="auto", guard=0, ...)`: combine
+  multiple exposure times while rejecting saturated elements (and, in spectra,
+  `guard` pixels beside them), then finish calibration.
 - `Calibration(name, steps, *, metadata=None)`: ordered, serializable pipeline.
   `process`, `write`, `read`, `reference`, `fingerprint`, and `with_steps`
   support reproducible execution.
@@ -80,7 +81,10 @@ the image's physical coordinate map.
 - `SubtractDarkModel`: subtract a fitted exposure/temperature dark model.
 - `MaskSaturated`: replace saturated values with NaN.
 - `BlackLevel`: subtract mosaic black levels.
-- `Linearize`: map measured detector response to an ideal response.
+- `Linearize`: map measured detector response to an ideal response;
+  `Linearize.from_deviation(counts, percent)` for a spectrometer.
+- `RemoveBaseline`: subtract the offset of a spectrum's unlit pixels.
+- `SignalOnly`: zero a spectrum outside what rises above its noise floor.
 - `FlatField`: divide by a flat-field image, optionally normalized.
 - `Demosaic`: convert a mosaiced image to named color channels.
 - `ColorMatrix`: apply a channel-mixing matrix.

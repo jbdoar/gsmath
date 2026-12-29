@@ -35,6 +35,7 @@ if TYPE_CHECKING:
         WavelengthAxis,
     )
     from .cleaning import AdaptiveSmooth, Despike
+    from .noisefloor import RemoveBaseline, SignalFound, SignalOnly, find_signal
     from .mosaic import BlackLevel, Demosaic, Mosaic, demosaic, site_means
     from .colorimeter import ColorMatrixFit, SpectralSensitivity, fit_color_matrix
     from .acquisition import (DarkModel, Linearity, Linearize, MaskSaturated,
@@ -129,6 +130,10 @@ _LAZY_IMPORTS = {
     "WavelengthAxis": (".calibration", "WavelengthAxis"),
     "AdaptiveSmooth": (".cleaning", "AdaptiveSmooth"),
     "Despike": (".cleaning", "Despike"),
+    "RemoveBaseline": (".noisefloor", "RemoveBaseline"),
+    "SignalFound": (".noisefloor", "SignalFound"),
+    "SignalOnly": (".noisefloor", "SignalOnly"),
+    "find_signal": (".noisefloor", "find_signal"),
     "BlackLevel": (".mosaic", "BlackLevel"),
     "Demosaic": (".mosaic", "Demosaic"),
     "Mosaic": (".mosaic", "Mosaic"),
@@ -245,6 +250,10 @@ __all__ = [
     "ColorMatrix",
     "Despike",
     "AdaptiveSmooth",
+    "RemoveBaseline",
+    "SignalOnly",
+    "SignalFound",
+    "find_signal",
     "Demosaic",
     "BlackLevel",
     "demosaic",

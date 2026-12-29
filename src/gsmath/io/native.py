@@ -397,6 +397,7 @@ def _exposure_series_payload(series):
         "measurements": [_measurement_payload(m) for m in series.measurements],
         "saturation": series.saturation if series.saturation in (None, "auto")
         else float(series.saturation),
+        "guard": int(series.guard),
         "label": series.label,
         "settings": to_builtin(series.settings),
         "instrument": to_builtin(series.instrument),
@@ -411,6 +412,7 @@ def _exposure_series_from_payload(data):
     return ExposureSeries(
         measurements=[_measurement_from_payload(m) for m in data["measurements"]],
         saturation=data["saturation"],
+        guard=int(data.get("guard", 0)),  # files from before the guard: none
         label=data["label"],
         settings=data["settings"],
         instrument=data["instrument"],

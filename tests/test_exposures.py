@@ -49,6 +49,38 @@ def test_combined_rate_is_the_exposure_weighted_mean_of_unsaturated_exposures(ca
     np.testing.assert_array_equal(used.values, [3, 3, 3, 2])
 
 
+def test_pixels_beside_a_saturated_one_are_left_out_with_a_guard(calibration):
+    # At 160 ms the last pixel saturates and spills into its neighbour.
+    readings = [exposure(10), exposure(40), exposure(160)]
+    spilled = readings[2].raw.values.copy()
+    spilled[2] += 50.0  # 950: below full scale, but too high
+    readings[2] = Measurement(raw=counts(spilled), dark=readings[2].dark, exposure=Q_(160, "ms"))
+    plain = ExposureSeries(readings, saturation=FULL_SCALE).process(calibration)
+    hdr = ExposureSeries(readings, saturation=FULL_SCALE, guard=1)
+    guarded = hdr.process(calibration)
+    assert plain.values[2] > 1.03 * RATE[2] * 3.0                # the spill counted
+    np.testing.assert_allclose(guarded.values, RATE * 3.0)       # left out
+    np.testing.assert_array_equal(hdr.exposures_used().values, [3, 3, 2, 2])
+    assert guarded.metadata["processing"]["reports"]["ExposureSeries"]["guard"] == 1
+
+
+def test_a_guard_is_for_spectra():
+    with pytest.raises(ValueError, match="for spectra"):
+        ExposureSeries(camera_series(1, 2).measurements, guard=1)
+
+
+def test_only_per_scan_steps_directly_after_the_dark_run_before_combining():
+    from gsmath import Linearize
+
+    linear = Linearize.from_deviation([100, 1000], [0, 0])
+    direct = Calibration("c", [SubtractDark(), linear, PerExposure()])
+    assert (series(10, 40).process(direct).metadata["processing"]["combined_after"]
+            == "Linearize")
+    later = Calibration("c", [SubtractDark(), Responsivity(1.0), linear, PerExposure()])
+    assert (series(10, 40).process(later).metadata["processing"]["combined_after"]
+            == "SubtractDark")
+
+
 def test_weighting_is_summed_counts_over_summed_exposure(calibration):
     noisy = ExposureSeries([
         Measurement(raw=counts([110, 110, 110, 110]), dark=counts(np.zeros(4)), exposure=Q_(10, "ms")),
@@ -141,6 +173,10 @@ def test_write_and_read_back(tmp_path, calibration):
         assert [float(e.to("ms").magnitude) for e in loaded.exposures] == [10, 40, 160]
         np.testing.assert_allclose(loaded.process(calibration).values,
                                    original.process(calibration).values)
+        assert loaded.guard == 0
+    import dataclasses
+    guarded = dataclasses.replace(original, guard=2).write(tmp_path / "guarded.gsmath")
+    assert ExposureSeries.read(guarded).guard == 2
 
 
 def test_calibration_process_can_start_after_a_step(calibration):

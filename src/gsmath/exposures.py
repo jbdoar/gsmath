@@ -3,8 +3,9 @@
 An :class:`ExposureSeries` holds one :class:`~gsmath.Measurement` per
 exposure (integration) time -- each with its own raw data and dark -- and
 combines them when processed: every measurement is taken through the
-calibration up to and including its dark subtraction (``combine_after``),
-the results are combined element by element, and the rest of the
+calibration up to and including its dark subtraction (``combine_after``)
+and any steps right after it that need each scan's own counts
+(``per_scan``: RemoveBaseline, Linearize), the results are combined element by element, and the rest of the
 calibration runs once, on the combined data. It works the same for a
 spectrometer's spectra and a camera's images -- a pixel of either clips
 alike::
@@ -19,7 +20,10 @@ value below ``saturation`` and its processed value finite (so a pixel that
 an earlier MaskSaturated step made NaN is simply left out) -- which comes to
 its summed counts over its summed exposure. Where an element is usable in no
 exposure, the shortest exposure's value is used (NaN if it was masked) and
-it is counted in the report. The combined data is
+it is counted in the report. In a spectrum, ``guard`` pixels either side of
+a saturated one count as saturated too: a heavily overexposed run can spill
+charge into its neighbours (seen on a diode array: the next one or two read
+up to 5x high while well below full scale). The combined data is
 expressed as counts at the longest exposure, so the remaining steps
 (PerExposure, ...) apply to it as to a single reading of that exposure.
 
@@ -58,6 +62,9 @@ class ExposureSeries:
     nothing saturates; ``"auto"`` (the default): 98% of the white level the
     raw data records (a raw image's ``mosaic.white_level``, as
     MaskSaturated uses), else nothing saturates."""
+    guard: int = 0
+    """Spectra: pixels either side of a saturated one also left out of that
+    exposure, as they may hold charge spilled from it."""
     label: str = ""
     settings: dict = field(default_factory=dict)
     """Acquisition settings: the exposure multiple, limits, ..."""
@@ -82,6 +89,10 @@ class ExposureSeries:
         if not (self.saturation is None or self.saturation == "auto"
                 or isinstance(self.saturation, (int, float, np.number))):
             raise TypeError("saturation is a raw value, None or 'auto'")
+        if self.guard < 0:
+            raise ValueError("guard is a number of pixels, 0 or more")
+        if self.guard and np.ndim(_values(measurements[0].raw)) != 1:
+            raise ValueError("guard is for spectra")
 
     @property
     def saturation_level(self) -> float | None:
@@ -95,10 +106,13 @@ class ExposureSeries:
 
     def usable(self) -> np.ndarray:
         """``(exposures, *shape)``: True where an exposure's raw value is
-        finite and below the saturation level."""
+        finite and below the saturation level, and not within ``guard``
+        pixels of one at or above it."""
         raw = np.array([_values(m.raw) for m in self.measurements], dtype=float)
         level = self.saturation_level
-        return np.isfinite(raw) if level is None else np.isfinite(raw) & (raw < level)
+        if level is None:
+            return np.isfinite(raw)
+        return np.isfinite(raw) & ~_widened(raw >= level, int(self.guard))
 
     def exposures_used(self):
         """How many exposures each element can use (from the raw values),
@@ -116,8 +130,9 @@ class ExposureSeries:
                 until: str | None = None):
         """Take each measurement through `calibration` up to and including
         the step `combine_after` -- by default its dark subtraction, the
-        first step that ``removes_dark`` -- combine them (see the module
-        docstring), then apply the remaining steps, stopping after `until`."""
+        first step that ``removes_dark``, and the ``per_scan`` steps
+        directly after it -- combine them (see the module docstring), then
+        apply the remaining steps, stopping after `until`."""
         names = [step.name for step in calibration.steps]
         if combine_after is None:
             darks = [step.name for step in calibration.steps if step.removes_dark]
@@ -125,6 +140,10 @@ class ExposureSeries:
                 raise ValueError(f"{calibration.name!r} has no dark subtraction (no step "
                                  "removes_dark); name the step to combine after")
             combine_after = darks[0]
+            for step in calibration.steps[names.index(combine_after) + 1:]:
+                if not step.per_scan:
+                    break
+                combine_after = step.name
         if combine_after not in names:
             raise ValueError(f"{calibration.name!r} has no step {combine_after!r} to combine after")
         if until is not None and until not in names[names.index(combine_after):]:
@@ -202,12 +221,22 @@ class ExposureSeries:
             "exposures": [float(t) for t in times],
             "exposure_unit": unit,
             "saturation": self.saturation_level,
+            "guard": int(self.guard),
             # elements by how many exposures they used: its size doesn't
             # grow with the data (exposures_used() gives the map)
             "elements_by_exposures_used": {str(k): int(n) for k, n in enumerate(counts)},
             "saturated_in_all": int(saturated.sum()),
         }
         return _with_values(reference, combined), report
+
+
+def _widened(mask: np.ndarray, pixels: int) -> np.ndarray:
+    """`mask` widened by `pixels` either side along its last axis."""
+    out = mask.copy()
+    for shift in range(1, pixels + 1):
+        out[..., shift:] |= mask[..., :-shift]
+        out[..., :-shift] |= mask[..., shift:]
+    return out
 
 
 def _values(data):

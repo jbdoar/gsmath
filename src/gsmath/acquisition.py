@@ -358,6 +358,7 @@ class SubtractDarkModel(Step):
     than 1 K): the dark is extrapolated, or not adjusted at all."""
 
     removes_dark = True
+    per_scan = True
 
     def __init__(self, bias, rate, *, bias_slope=None, doubling=None, reference_temperature=None,
                  lowest_temperature=None, highest_temperature=None, optional=False):
@@ -623,6 +624,25 @@ class Linearize(Step):
     :meth:`Linearity.step`): linear interpolation inside it, the
     table's end slope beyond it. For a raw mosaic, the table's channels
     R, G, B apply to the matching colour's sites."""
+
+    per_scan = True
+
+    @classmethod
+    def from_deviation(cls, counts, percent, *, optional=False):
+        """For a single-channel detector (a spectrometer) that reads
+        ``percent`` high (negative: low) at each of ``counts`` above its dark:
+        interpolated on log counts, level beyond the ends."""
+        counts, percent = np.asarray(counts, dtype=float), np.asarray(percent, dtype=float)
+        if counts.ndim != 1 or counts.shape != percent.shape or not counts.size:
+            raise ValueError("a linearity table needs one percent for each count")
+        if counts[0] <= 0 or np.any(np.diff(counts) <= 0):
+            raise ValueError("a linearity table's counts must be positive and ascending")
+        between = np.geomspace(counts[0], counts[-1], 200) if counts.size > 1 else counts
+        # From 0 and to twice the last, so the end slopes are proportional.
+        measured = np.unique(np.concatenate([[0.0], between[1:-1], counts, [2 * counts[-1]]]))
+        at = np.log(np.clip(measured, counts[0], counts[-1]))
+        ideal = measured / (1 + np.interp(at, np.log(counts), percent) / 100)
+        return cls(measured[:, None], ideal[:, None], channels=("counts",), optional=optional)
 
     def __init__(self, measured, ideal, *, channels=("R", "G", "B"), optional=False):
         super().__init__(optional=optional)

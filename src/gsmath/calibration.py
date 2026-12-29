@@ -73,6 +73,11 @@ class Step:
     """True for a step that subtracts the dark (or background) signal --
     whatever it is called, so code that needs "after the dark" finds it."""
 
+    per_scan = False
+    """True for a step that needs each scan's own counts: in an
+    ExposureSeries, done before the exposures are combined if it is the dark
+    subtraction or follows it with only such steps between."""
+
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         STEP_TYPES[cls.__name__] = cls
@@ -126,6 +131,7 @@ class SubtractDark(Step):
     """Subtract the measurement's dark (or background) data."""
 
     removes_dark = True
+    per_scan = True
 
     def missing(self, measurement):
         return None if measurement.dark is not None else "a dark"

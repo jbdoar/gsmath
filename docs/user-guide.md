@@ -1287,7 +1287,8 @@ same way.
 
 Each measurement goes through the calibration up to `combine_after`. By
 default that is its dark subtraction, `SubtractDark` or a dark model's
-`SubtractDarkModel`. Each element's rate is then the exposure-weighted mean
+`SubtractDarkModel`, with any `RemoveBaseline` or `Linearize` directly after
+it. Each element's rate is then the exposure-weighted mean
 over the exposures where it is usable: its raw value is below `saturation`
 and its processed value is finite. That works out to its summed counts over
 its summed exposure. A pixel that an earlier `MaskSaturated` step made NaN is
@@ -1311,7 +1312,8 @@ xyz = frames.process(camera)                # combines after the dark model's st
 An element usable in no exposure takes the shortest exposure's value, which
 is NaN if it was masked. `saturation="auto"`, the default, uses the white
 level a raw image records. Spectra record none, so give their `saturation`
-explicitly. The report stays small whatever the data's size.
+explicitly. If a clipped spectrum spills charge into the next pixels, leave
+those out too with `guard=2`, say. The report stays small whatever the data's size.
 `exposures_used()` gives the full map as a Spectrum or an Image.
 
 The exposures are combined before any step that mixes pixels, such as
@@ -1321,6 +1323,28 @@ A series saves with `series.write(path)` and loads with
 calibrated again later. `Calibration.process(measurement, after="Step")`
 resumes a calibration after a named step, for data that has already been
 through the steps before it.
+
+### The noise floor of a spectrum
+
+A responsivity multiplies whatever counts are there, so where an instrument
+barely responds, noise becomes a large "signal". Two steps, for counts after
+the dark is subtracted, prevent that:
+
+```python
+Calibration("radiance", [
+    SubtractDark(),
+    RemoveBaseline(),                        # the offset left on the unlit pixels
+    Linearize.from_deviation([1000, 30000], [-2.0, 0.0]),   # if measured: % at counts
+    SignalOnly(),                            # zero what can't be told from noise
+    PerExposure(),
+    Responsivity(responsivity),
+])
+```
+
+`find_signal(values)` does the finding: the unlit pixels, their offset and
+noise, and the runs of pixels above the floor. Zero in the result means "below
+what could be seen"; the `SignalOnly` report gives the ranges kept, the noise
+and the floor. A source that fills the detector has nothing subtracted.
 
 ## Measurement uncertainty
 
